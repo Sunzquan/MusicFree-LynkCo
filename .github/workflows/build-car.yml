@@ -1,0 +1,149 @@
+name: Build Car APK
+
+# 车机自用构建：release 包 + 仓库自带 debug keystore 签名，不需要任何 secret。
+# 对应仓库 Sunzquan/MusicFree（fork of maotoumao/MusicFree，RN 0.76.5 / Expo 52 / Java 17）。
+#
+# 为什么不用 .github/actions/build-android：
+#   上游没有这个目录（只有 .github/workflows/build-beta.yml），
+#   `uses: ./.github/actions/build-android` 会在第一步报 "Can't find 'action.yml'"。
+#   这里把 java / node / npm ci / gradlew 全写在 workflow 里，自包含。
+#
+# release 签名：android/app/build.gradle 已改成「有 keystore.properties 就用正式签名，
+# 没有就用 debug keystore」，所以这里不需要生成任何密钥文件，也不依赖 secret。
+#
+# 产物签名与官方包不同、包名相同 → 首次安装前必须先卸载官方 MusicFree（会清数据，先备份）。
+
+on:
+  # 推到 car 分支自动构建（workflow_dispatch 只认默认分支上的 workflow 文件，push 触发更省事）
+  push:
+    branches:
+      - car
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: '额外单独产出的架构包（universal 包始终一起产出；装不上就装 universal）'
+        required: true
+        default: 'arm64-v8a'
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+          - x86_64
+
+permissions:
+  contents: read
+
+# 同一个分支连续推送时，取消上一次还没跑完的构建，省 Actions 额度
+concurrency:
+  group: build-car-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-car:
+    name: Build Car (release / debug-signed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - name: Cache node_modules and Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: ${{ runner.os }}-car-${{ hashFiles('package-lock.json', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-car-
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            echo '::warning::没有 package-lock.json，退回 npm install'
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Build release APK
+        working-directory: android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
+
+      # splits.abi 开着时输出是 app-<abi>-release.apk + app-universal-release.apk；
+      # 关掉 splits 时只有一个 app-release.apk。两种情况都收一遍。
+      - name: Collect APKs
+        run: |
+          set -euo pipefail
+          SRC=android/app/build/outputs/apk/release
+          echo '--- raw output ---'
+          ls -lh "$SRC"
+          mkdir -p out
+          ABI="${{ inputs.abi || github.event.inputs.abi || 'arm64-v8a' }}"
+          VERSION=$(node -p "require('./package.json').version")
+
+          if [ -f "$SRC/app-universal-release.apk" ]; then
+            cp "$SRC/app-universal-release.apk" "out/MusicFree-car-${VERSION}-universal.apk"
+          fi
+          if [ -f "$SRC/app-${ABI}-release.apk" ]; then
+            cp "$SRC/app-${ABI}-release.apk" "out/MusicFree-car-${VERSION}-${ABI}.apk"
+          else
+            echo "::warning::没有 app-${ABI}-release.apk（可能没开 splits），只保留 universal/通用包"
+          fi
+          if [ -z "$(ls -A out)" ] && [ -f "$SRC/app-release.apk" ]; then
+            cp "$SRC/app-release.apk" "out/MusicFree-car-${VERSION}.apk"
+          fi
+          if [ -z "$(ls -A out)" ]; then
+            echo "::error::没收到任何 APK，检查 build.gradle 的 splits/outputs 路径"
+            exit 1
+          fi
+
+          echo '--- final artifacts ---'
+          ls -lh out
+          sha256sum out/*.apk
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: musicfree-car-${{ github.run_number }}
+          path: out/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Build summary
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          SHORT_SHA=${GITHUB_SHA::7}
+          {
+            echo '## 车机包构建完成'
+            echo ''
+            echo '| 项 | 值 |'
+            echo '| --- | --- |'
+            echo "| 版本 | ${VERSION} |"
+            echo "| 提交 | ${SHORT_SHA} |"
+            echo "| 触发 | ${{ github.event_name }} |"
+            echo ''
+            echo '安装：下载 artifact 解压，先试 universal 包；首次安装须先卸载官方 MusicFree（签名不同、包名同）。'
+          } >> "$GITHUB_STEP_SUMMARY"

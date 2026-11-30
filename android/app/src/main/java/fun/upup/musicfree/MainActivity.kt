@@ -6,6 +6,7 @@ import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 
 class MainActivity : ReactActivity() {
@@ -27,5 +28,14 @@ class MainActivity : ReactActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
       SplashScreenManager.registerOnActivity(this)
       super.onCreate(null);
+      // 车机版：部分车机把第三方应用默认塞进竖屏窗口。Manifest 已声明 sensorLandscape，
+      // 这里运行时再请求一次（某些 FlymeAuto 版本只看运行时请求）
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+  }
+
+  override fun onResume() {
+      super.onResume()
+      // 从车机桌面 / 其它应用切回来时窗口方向可能被重置，这里再压一次
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
   }
 }

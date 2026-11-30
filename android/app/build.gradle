@@ -139,11 +139,16 @@ android {
             keyPassword 'android'
         }
         // !! Add lines
-         release {
-            storeFile file(keystoreProperties['RELEASE_STORE_FILE'])
-            storePassword keystoreProperties['RELEASE_STORE_PASSWORD']
-            keyAlias keystoreProperties['RELEASE_KEY_ALIAS']
-            keyPassword keystoreProperties['RELEASE_KEY_PASSWORD']
+        // 车机自用：拿不到正式签名密钥。只有 keystore.properties 存在时才配置 release 签名，
+        // 否则整块留空，buildTypes.release 会回落到 debug keystore，
+        // 避免 file(null) 在 Gradle 配置阶段直接抛 "Cannot convert null value to File"。
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile file(keystoreProperties['RELEASE_STORE_FILE'])
+                storePassword keystoreProperties['RELEASE_STORE_PASSWORD']
+                keyAlias keystoreProperties['RELEASE_KEY_ALIAS']
+                keyPassword keystoreProperties['RELEASE_KEY_PASSWORD']
+            }
         }
     }
     splits {
@@ -164,7 +169,10 @@ android {
         release {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.release
+            // 有 keystore.properties 用正式签名；没有就用仓库自带的 debug keystore，
+            // 这样 fork 里不配任何 secret 也能 assembleRelease
+            // （签名与官方包不同，安装前必须先卸载官方包）
+            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }

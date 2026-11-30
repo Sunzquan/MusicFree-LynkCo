@@ -1,5 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="fun.upup.musicfree">
 
+    <!-- 车机大屏：明确声明大屏 / 任意密度，避免部分车机按手机兼容模式缩放 -->
+    <supports-screens
+        android:smallScreens="true"
+        android:normalScreens="true"
+        android:largeScreens="true"
+        android:xlargeScreens="true"
+        android:anyDensity="true" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -21,6 +29,7 @@
       android:requestLegacyExternalStorage="true"
       android:usesCleartextTraffic="true"
       android:extractNativeLibs="true"
+      android:resizeableActivity="true"
     >
       <activity
         android:name=".MainActivity"
@@ -29,6 +38,7 @@
         android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
         android:launchMode="singleTask"
         android:windowSoftInputMode="adjustResize"
+        android:screenOrientation="sensorLandscape"
         android:exported="true">
         <intent-filter>
             <action android:name="android.intent.action.MAIN" />
